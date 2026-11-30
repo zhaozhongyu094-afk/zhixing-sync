@@ -49,7 +49,23 @@ require('esbuild').buildSync({
             entry_lines=[line for line in entry.splitlines() if f"from '../{module}.js'" not in line]
             entry="\n".join(entry_lines)+"\n"
             shared=shared.replace("export async function ", "async function ").replace("export function ", "function ")
+            shared="\n".join(line for line in shared.split("\n") if not line.startswith("export { accepted,"))
             files[name]=(shared+"\n"+entry.replace(f"'{BLOB}'", "'../blob-sdk.js'")).encode()
+        # Direct Upload discovers the literal default handler declaration.
+        # Bundle only its dependencies and preserve the same entry shape as the other routes.
+        diary = "cloud-functions/api/diary.js"
+        subprocess.run(["node", "-e", """
+require('esbuild').buildSync({
+  entryPoints: [process.argv[1]], outfile: 'diary-core.js', bundle: true,
+  platform: 'node', target: 'node20', format: 'esm', minify: false
+});
+""", str(ROOT/"cloud-functions/diary.js")], cwd=workspace, check=True)
+        core=(workspace/"diary-core.js").read_text(encoding="utf8")
+        exports="export {\n  handleDiary\n};"
+        if core.count(exports)!=1:raise ValueError("请核对日记入口")
+        entry=(ROOT/diary).read_text(encoding="utf8")
+        entry=entry.replace("import {handleDiary} from '../diary.js';","")
+        files[diary]=(core.replace(exports,"")+"\n"+entry.replace(f"'{BLOB}'","'../blob-sdk.js'")).encode("utf8")
         OUTPUT.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=OUTPUT.parent, suffix=".tmp", delete=False) as file:
             pending = Path(file.name)

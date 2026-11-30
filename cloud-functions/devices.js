@@ -162,3 +162,5 @@ export async function handleDevice(request,openStore,adminToken) {
     return send(204);
   }catch{return send(503);}
 }
+
+export { accepted, accounts, deviceRow, parsed, send, spki };
