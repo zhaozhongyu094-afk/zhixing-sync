@@ -35,15 +35,20 @@ require('esbuild').buildSync({
 });
 """], cwd=workspace, check=True)
 
-        entry = (ROOT / "cloud-functions/api/zhixing.js").read_text(encoding="utf-8")
-        if entry.count(f"'{BLOB}'") != 1:
-            raise RuntimeError("请核对云函数中的 SDK 导入。")
         files = {
-            "index.html": (ROOT / "public/index.html").read_text(encoding="utf-8").encode(),
-            "cloud-functions/api/zhixing.js": entry.replace(f"'{BLOB}'", "'../blob-sdk.js'").encode(),
-            "cloud-functions/relay.js": (ROOT / "cloud-functions/relay.js").read_text(encoding="utf-8").encode(),
+            "index.html": (ROOT / "public/index.html").read_bytes(),
             "cloud-functions/blob-sdk.js": (workspace / "blob-sdk.js").read_bytes(),
         }
+        for route in ("zhixing", "wiki"):
+            name=f"cloud-functions/api/{route}.js"
+            entry=(ROOT/name).read_text(encoding="utf-8")
+            if entry.count(f"'{BLOB}'") != 1:
+                raise ValueError("请核对云函数中的 SDK 导入。")
+            shared=(ROOT/"cloud-functions/relay.js").read_text(encoding="utf-8")
+            entry_lines=[line for line in entry.splitlines() if "from '../relay.js'" not in line]
+            entry="\n".join(entry_lines)+"\n"
+            shared=shared.replace("export async function route(", "async function route(").replace("export function wikiObject(", "function wikiObject(")
+            files[name]=(shared+"\n"+entry.replace(f"'{BLOB}'", "'../blob-sdk.js'")).encode()
         OUTPUT.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=OUTPUT.parent, suffix=".tmp", delete=False) as file:
             pending = Path(file.name)

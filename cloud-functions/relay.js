@@ -1,11 +1,10 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 
 const headers = {
   'Cache-Control': 'private, no-store',
   'Content-Type': 'application/json',
   'X-Content-Type-Options': 'nosniff',
 };
-const objectName = 'latest.json';
 const limit = 512 * 1024;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 
@@ -64,16 +63,23 @@ async function readEnvelope(request) {
   }
 }
 
-export async function route(request, openStore, keys) {
+export async function route(request, openStore, keys, objectName = 'latest.json', publishRead = false) {
   if (!tokenPattern.test(keys.read ?? '') || !tokenPattern.test(keys.write ?? '') ||
       keys.read === keys.write) return status(503);
   const method = request.method;
   if (method !== 'GET' && method !== 'PUT') return status(405, { Allow: 'GET, PUT' });
-  if (!authorized(request, method === 'GET' ? keys.read : keys.write)) return status(401);
+  if (!authorized(request, method === 'GET' ? keys.read : keys.write) &&
+      !(publishRead && method === 'GET' && authorized(request, keys.write))) return status(401);
   try {
     if (method === 'GET') {
       const value = await openStore().get(objectName, { type: 'text', consistency: 'strong' });
-      return value == null ? status(404) : new Response(value, { headers });
+      if (value == null) return status(404);
+      const revision = createHash('sha256').update(JSON.parse(value).ciphertext).digest('hex');
+      const etag = '"' + revision + '"';
+      if (new URL(request.url ?? '/', 'https://relay.invalid').searchParams.get('known') === revision)
+        return status(204, {ETag:etag});
+      if (request.headers.get('If-None-Match') === etag) return status(304, {ETag: etag});
+      return new Response(value, {headers:{...headers, ETag:etag}});
     }
     const envelope = await readEnvelope(request);
     if (envelope instanceof Response) return envelope;
@@ -82,4 +88,12 @@ export async function route(request, openStore, keys) {
   } catch {
     return status(503);
   }
+}
+
+export function wikiObject(url) {
+  const parts = new URL(url, 'https://relay.invalid').searchParams.getAll('part');
+  if (parts.length !== 1) return null;
+  if (parts[0] === 'head') return 'wiki-head.json';
+  const match = /^([0-7])-([ab])-(0|[1-9][0-9]{0,2})$/.exec(parts[0]);
+  return match && Number(match[3]) < 144 ? 'wiki-' + parts[0] + '.json' : null;
 }
