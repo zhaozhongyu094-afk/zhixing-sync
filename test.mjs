@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {Readable} from 'node:stream';
 import {route} from './cloud-functions/relay.js';
 const DATA=new Map(),db={get:(k,options)=>{assert.deepEqual(options,{type:'text',consistency:'strong'});return DATA.get(k);},set:(k,v)=>DATA.set(k,v)};
 const keys={read:'r'.repeat(43),write:'w'.repeat(43)};
@@ -10,6 +11,19 @@ assert.equal((await call('PUT',keys.read,'{}')).status,401);
 assert.equal((await call('PUT',keys.write,'invalid')).status,400);
 assert.equal((await call('PUT',keys.write,'x'.repeat(512*1024+1))).status,413);
 const data={format:'zhixing-sealed-v1',nonce:'a'.repeat(16),ciphertext:'a'.repeat(30)};
+const serialized=JSON.stringify(data);
+const writeHeaders=new Headers({Authorization:'Bearer '+keys.write});
+const adapted=(body,methods={})=>route({method:'PUT',headers:writeHeaders,body,...methods},()=>db,keys);
+const bytes=new TextEncoder().encode(serialized);
+for(const body of [serialized,Buffer.from(bytes),bytes.buffer,Readable.from([bytes.subarray(0,7),bytes.subarray(7)])]){
+  assert.equal((await adapted(body)).status,204);
+}
+assert.equal((await adapted(undefined,{arrayBuffer:async()=>bytes.buffer})).status,204);
+assert.equal((await adapted(undefined,{json:async()=>data})).status,204);
+assert.equal((await adapted('{')).status,400);
+assert.equal((await adapted(Readable.from(['{}']))).status,400);
+assert.equal((await adapted(Readable.from([Buffer.alloc(500*1024),Buffer.alloc(13*1024)]))).status,413);
+assert.equal((await adapted('字'.repeat(180000))).status,413);
 assert.equal((await call('PUT',keys.write,JSON.stringify({...data,shouldNeverPersist:'ignore'}))).status,204);
 const response=await call('GET',keys.read);
 assert.equal(response.headers.get('cache-control'),'private, no-store');
