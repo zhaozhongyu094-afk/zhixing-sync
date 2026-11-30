@@ -1,0 +1,63 @@
+"""Build the standalone ZIP used by EdgeOne Direct Upload."""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+OUTPUT = ROOT / "dist" / "zhixing-sync-relay.zip"
+BLOB = "@edgeone/pages-blob"
+ESBUILD = "0.28.2"
+
+
+def build():
+    version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["dependencies"][BLOB]
+    with tempfile.TemporaryDirectory(prefix="zhixing-upload-") as scratch:
+        workspace = Path(scratch)
+        npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+        if not npm:
+            raise RuntimeError("需要在 PATH 中安装 npm。")
+        subprocess.run([
+            npm, "install", "--prefix", str(workspace), "--no-package-lock", "--no-audit",
+            "--no-fund", f"{BLOB}@{version}", f"esbuild@{ESBUILD}",
+        ], cwd=workspace, check=True)
+        sdk_manifest = workspace / "node_modules" / BLOB / "package.json"
+        if json.loads(sdk_manifest.read_text(encoding="utf-8"))["version"] != version:
+            raise RuntimeError("Blob SDK 版本不符。")
+        (workspace / "sdk-entry.mjs").write_text(f"export {{ getStore }} from '{BLOB}';", encoding="utf-8")
+        subprocess.run(["node", "-e", """
+require('esbuild').buildSync({
+  entryPoints: ['sdk-entry.mjs'], outfile: 'blob-sdk.js', bundle: true,
+  platform: 'node', target: 'node20', format: 'esm', legalComments: 'inline'
+});
+"""], cwd=workspace, check=True)
+
+        entry = (ROOT / "cloud-functions/api/zhixing.js").read_text(encoding="utf-8")
+        if entry.count(f"'{BLOB}'") != 1:
+            raise RuntimeError("请核对云函数中的 SDK 导入。")
+        files = {
+            "index.html": (ROOT / "public/index.html").read_text(encoding="utf-8").encode(),
+            "cloud-functions/api/zhixing.js": entry.replace(f"'{BLOB}'", "'../blob-sdk.js'").encode(),
+            "cloud-functions/relay.js": (ROOT / "cloud-functions/relay.js").read_text(encoding="utf-8").encode(),
+            "cloud-functions/blob-sdk.js": (workspace / "blob-sdk.js").read_bytes(),
+        }
+        OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=OUTPUT.parent, suffix=".tmp", delete=False) as file:
+            pending = Path(file.name)
+        try:
+            with zipfile.ZipFile(pending, "w") as archive:
+                for name, content in files.items():
+                    info = zipfile.ZipInfo(name)
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    archive.writestr(info, content)
+            os.replace(pending, OUTPUT)
+        finally:
+            pending.unlink(missing_ok=True)
+    print(f"{OUTPUT} (Blob SDK {version})")
+
+
+if __name__ == "__main__":
+    build()

@@ -1,2 +1,11 @@
 node_modules/
 .env*
+.edgeone/
+.tef_dist/
+dist/
+__pycache__/
+*.zip
+*.env
+*.zxpair
+relay-config.json
+relay-upload-state.json
