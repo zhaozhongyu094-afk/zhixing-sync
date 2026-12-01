@@ -51,8 +51,11 @@ export async function handleDiary(req,registry,box,token){
       proof={stamp,signature};
     }
     let key;
-    if(kind==='key')key='keys/'+device;
-    else if(kind==='day'&&day.test(q.get('day')||'') && Number.isFinite(Date.parse(q.get('day')+'T00:00:00Z')) &&
+    const workspace=q.get('scope')==='workspace';
+    if(workspace && kind==='state')key='state/'+device;
+    else if(workspace && kind==='page' && /^[a-f0-9]{64}$/.test(q.get('id')||''))key='pages/'+device+'/'+q.get('id');
+    else if(kind==='key')key='keys/'+device;
+    else if(!workspace && kind==='day'&&day.test(q.get('day')||'') && Number.isFinite(Date.parse(q.get('day')+'T00:00:00Z')) &&
       new Date(q.get('day')+'T00:00:00Z').toISOString().slice(0,10)===q.get('day') &&
       q.get('day')<=new Date(Date.now()+28800000).toISOString().slice(0,10))key='days/'+device+'/'+q.get('day');
     else if((kind==='op'||kind==='receipt')&&uuid.test(q.get('id')||''))key=(kind==='op'?'ops/':'acks/')+device+'/'+q.get('id');
@@ -90,7 +93,7 @@ export async function handleDiary(req,registry,box,token){
       if(!pending)return await box.get(key,reads)?send(204):send(404);
       const hash=createHash("sha256").update(pending.body.n+"."+pending.body.ct).digest("hex");
       await save(box,key,{hash,sealed:body});await box.delete(opKey);
-    }else await save(box,key,kind==='day'?{sealed:body,updated:Date.now()}:{wrappedKey:body.wrappedKey});
+    }else await save(box,key,kind==='day'?{sealed:body,updated:Date.now()}:kind==='key'?{wrappedKey:body.wrappedKey}:body);
     if(kind==='day')await box.delete('wants/'+device+'/'+q.get('day'));
     return send(204);
   }catch{return send(503);}

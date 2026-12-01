@@ -6,7 +6,7 @@
 
 安卓使用本机不可导出的 RSA 密钥签署请求。新设备向 `POST /api/device` 登记公钥。Windows 用已有的所有者凭据核对设备指纹、批准设备或撤销权限。Windows 用手机公钥包装内容密钥。手机通过已签名的 status 请求取得自己的密钥封包。
 
-已登记的手机使用 `GET /api/device?op=data`、`op=wiki&part=head` 和 `op=release` 读取日程、Wiki 和签名软件。每个请求校验设备签名、请求时间、完整路径和撤销状态。客户端可发送已知版本，未变更时返回 204。长时间离线时，手机通过 `op=history&page=N` 补收经过授权范围筛选的加密变更页，每页 16 条。电脑先发布各页，再发布日程快照的新游标。手机本机随手记独立保存。
+已登记的手机使用 `GET /api/device?op=data`、`op=wiki&part=head` 和 `op=release` 读取日程、Wiki 和签名软件。每个请求校验设备签名、请求时间、完整路径和撤销状态。客户端可发送已知版本，未变更时返回 204。长时间离线时，手机通过 `op=history&page=N` 补收经过授权范围筛选的加密变更页，每页 16 条。电脑先发布各页，再发布日程快照的新游标。2.3 的随手记、关联备注、复习勾选和专注经独立加密的个人记录通道双向同步。
 
 原手机从 1.x 升级时可以提交迁移证明。已授权电脑同时核实旧读取令牌和内容密钥的持有证明，一次自动迁移后，其余新设备需要人工核对。1.x 兼容接口在切换后仅提供冻结的旧快照与升级包。Wiki 仓库的 GitHub Actions 继续使用限定于 Wiki 的发布凭据。
 
@@ -25,3 +25,9 @@ npx.cmd --yes edgeone@1.7.7 makers deploy "dist/zhixing-sync-relay.zip" --name z
 ```
 
 Production 环境沿用 ZHIXING_READ_TOKEN 和 ZHIXING_WRITE_TOKEN。旧读取令牌为旧版升级服务，写令牌供受信的桌面发布端管理设备与数据。私有凭据不进入安装包和源码。
+
+## 2.3 个人记录与配图
+
+个人记录复用设备指纹审批与撤销、加密操作和 Windows 入库回执。请求走 `/api/diary?scope=workspace`，独立的 Blob 存储及每设备派生密钥承载记录和分页视图。日记继续使用自己的存储及接口。
+
+配图使用签名读取的 `/api/device?op=images&part=head` 及分块。Windows 仅打包授权正文实际引用的本地图片，先写备用分块再切换清单。手机逐块校验并保留上次完整下载。

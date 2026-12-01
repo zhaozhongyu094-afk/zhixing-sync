@@ -15,14 +15,14 @@ function store(label){
     async list({prefix}){return {blobs:fs.readdirSync(folder).filter(n=>n.endsWith(".json")).map(n=>({key:Buffer.from(n.slice(0,-5),"base64url").toString()})).filter(v=>v.key.startsWith(prefix))};}
   };
 }
-const registry=store("accounts"),box=store("diary-ciphertext");
+const registry=store("accounts"),box=store("diary-ciphertext"),workspace=store("workspace-ciphertext");
 const server=https.createServer({cert:fs.readFileSync(path.join(dir,"server-cert.pem")),key:fs.readFileSync(path.join(dir,"server-key.pem"))},async(incoming,out)=>{
   try{
     const url=new URL(incoming.url,cfg.origin),headers=new Headers(incoming.headers);
     const req={method:incoming.method,url:url.href,headers,body:incoming};
     let res;
     if(url.pathname==="/api/device")res=await handleDevice(req,()=>registry,cfg.writeToken);
-    else if(url.pathname==="/api/diary")res=await handleDiary(req,registry,box,cfg.writeToken);
+    else if(url.pathname==="/api/diary")res=await handleDiary(req,registry,url.searchParams.get("scope")==="workspace"?workspace:box,cfg.writeToken);
     else res=new Response(null,{status:404});
     out.writeHead(res.status,Object.fromEntries(res.headers));out.end(Buffer.from(await res.arrayBuffer()));
   }catch{out.writeHead(503);out.end();}

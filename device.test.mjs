@@ -140,3 +140,16 @@ test('legacy candidates must be current pending requests, the desktop validates 
   await f.owner({action:'revoke',id});
   assert.deepEqual(await legacy(),{device:null});
 });
+
+test("image chunks and head require active signed reads and owner writes",async()=>{
+  const f=fixture();await f.enroll();
+  assert.equal((await f.read('?op=images&part=head')).status,401);
+  await f.approve();
+  for(const part of ['head','a-0','b-999']){
+    const route='?op=images&part='+part;
+    assert.equal((await f.write("images&part="+part,envelope)).status,204);
+    assert.deepEqual(await (await f.read(route)).json(),envelope);
+  }
+  assert.equal((await f.write('images&part=../private',envelope)).status,400);
+  await f.owner({action:'revoke',id});assert.equal((await f.read('?op=images&part=head')).status,403);
+});

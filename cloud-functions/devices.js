@@ -121,6 +121,7 @@ async function signedRead(req,url,db) {
   if(op==='data')key='daily-v2.json';
   else if(op==='release')key='release-v2.json';
   else if(op==='history')key=journalKey(url);
+  else if(op==='images')key=imageKey(url);
   else if(op==='wiki'){
     const part=url.searchParams.get('part')||'';
     if(part==='head')key='wiki-head.json';
@@ -131,6 +132,10 @@ async function signedRead(req,url,db) {
   if(!obj)return send(404);
   const rev=op==='release'?obj.revision:deviceHash('sha256').update(obj.ciphertext).digest('hex');
   return url.searchParams.get('known')===rev?send(204):send(200,obj);
+}
+function imageKey(url){
+  const part=url.searchParams.get('part')||'';
+  return /^(?:head|[ab]-(?:0|[1-9][0-9]{0,2}))$/.test(part)?'images-'+part+'.json':null;
 }
 export async function handleDevice(request,openStore,adminToken) {
   if(!tokenPatternV2.test(adminToken||''))return send(503);
@@ -150,8 +155,8 @@ export async function handleDevice(request,openStore,adminToken) {
       return admin?await administer(db,body):send(401);
     }
     const op=url.searchParams.get('op');
-    if(op==='data'||op==='upgrade'||op==='history'){
-      const key=op==='data'?'daily-v2.json':op==='upgrade'?'upgrade-v2.json':journalKey(url);
+    if(op==='data'||op==='upgrade'||op==='history'||op==='images'){
+      const key=op==='data'?'daily-v2.json':op==='upgrade'?'upgrade-v2.json':op==='images'?imageKey(url):journalKey(url);
       if(!key)return send(400);
       if(body.format!=='zhixing-sealed-v1'||!/^[-\w]{16}$/.test(body.nonce)||typeof body.ciphertext!=='string'||!/^[-\w]{22,}$/.test(body.ciphertext))return send(400);
       await db.set(key,JSON.stringify({format:body.format,nonce:body.nonce,ciphertext:body.ciphertext}));
